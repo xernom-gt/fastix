@@ -14,13 +14,17 @@ func SeedDev(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	adminSeeded, err := seedDefaultAdmin(ctx, pool)
+	if err != nil {
+		return false, err
+	}
 
 	var hasVenues bool
 	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM venues LIMIT 1)`).Scan(&hasVenues); err != nil {
-		return customerSeeded, fmt.Errorf("check existing venues: %w", err)
+		return customerSeeded || adminSeeded, fmt.Errorf("check existing venues: %w", err)
 	}
 	if hasVenues {
-		return customerSeeded, nil
+		return customerSeeded || adminSeeded, nil
 	}
 
 	ownerPasswordHash, err := bcrypt.GenerateFromPassword([]byte("fastixdev123"), bcrypt.DefaultCost)
@@ -228,6 +232,23 @@ func seedDefaultCustomer(ctx context.Context, pool *pgxpool.Pool) (bool, error) 
 	`, string(passwordHash))
 	if err != nil {
 		return false, fmt.Errorf("seed demo customer: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func seedDefaultAdmin(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("fastixadmin123"), bcrypt.DefaultCost)
+	if err != nil {
+		return false, fmt.Errorf("hash default admin password: %w", err)
+	}
+
+	tag, err := pool.Exec(ctx, `
+		INSERT INTO admins (email, password_hash, full_name, is_active)
+		VALUES ('admin@fastix.id', $1, 'Admin HQ Fastix', TRUE)
+		ON CONFLICT (email) DO NOTHING
+	`, string(passwordHash))
+	if err != nil {
+		return false, fmt.Errorf("seed default admin: %w", err)
 	}
 	return tag.RowsAffected() > 0, nil
 }

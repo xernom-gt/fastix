@@ -70,6 +70,10 @@ func (r *stubOpsRepo) UpsertKYB(_ context.Context, _, _, _ string, _ domain.Subm
 	return domain.KYBSubmissionResponse{ID: "kyb-1", VerificationStatus: "PENDING"}, nil
 }
 
+func (r *stubOpsRepo) GetKYBByUserID(_ context.Context, _ string) (domain.KYBSubmissionResponse, error) {
+	return domain.KYBSubmissionResponse{VerificationStatus: "NOT_SUBMITTED"}, nil
+}
+
 func (r *stubOpsRepo) DemoApproveKYBTx(_ context.Context, userID, venueCode, venueName, kotaKode, city, lokasi, alamat string, defaultLat, defaultLng float64, defaultPinHash string) (domain.UserProfile, error) {
 	r.demoVenueCode = venueCode
 	r.demoVenueName = venueName

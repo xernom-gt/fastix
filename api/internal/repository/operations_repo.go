@@ -19,6 +19,7 @@ type OperationsRepository interface {
 	ReleaseEscrowHPlusOne(ctx context.Context, todayDate string) (int64, error)
 
 	UpsertKYB(ctx context.Context, userID, encKTP, encNPWP string, req domain.SubmitKYBRequest) (domain.KYBSubmissionResponse, error)
+	GetKYBByUserID(ctx context.Context, userID string) (domain.KYBSubmissionResponse, error)
 	DemoApproveKYBTx(ctx context.Context, userID, venueCode, venueName, kotaKode, city, lokasi, alamat string, defaultLat, defaultLng float64, defaultPinHash string) (domain.UserProfile, error)
 	ListMitraVenues(ctx context.Context, ownerID, todayDate string) ([]domain.MitraVenueDTO, error)
 	UpdateMitraVenue(ctx context.Context, ownerID, venueID, todayDate string, req domain.UpdateMitraVenueRequest) (domain.MitraVenueDTO, error)
@@ -282,14 +283,18 @@ func (r *PgxOperationsRepository) ReleaseEscrowHPlusOne(ctx context.Context, tod
 }
 
 func (r *PgxOperationsRepository) UpsertKYB(ctx context.Context, userID, encKTP, encNPWP string, req domain.SubmitKYBRequest) (domain.KYBSubmissionResponse, error) {
-	var res domain.KYBSubmissionResponse
+	var (
+		res       domain.KYBSubmissionResponse
+		updatedAt time.Time
+	)
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO owner_legalities (
 			user_id, ktp_number, ktp_photo_url, npwp_number, npwp_photo_url,
 			nib_number, bank_code, bank_account_number, bank_account_name,
+			venue_name, kota_kode, venue_address,
 			verification_status, updated_at
 		)
-		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, 'PENDING', NOW())
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'PENDING', NOW())
 		ON CONFLICT (user_id) DO UPDATE SET
 			ktp_number = EXCLUDED.ktp_number,
 			ktp_photo_url = EXCLUDED.ktp_photo_url,
@@ -299,17 +304,54 @@ func (r *PgxOperationsRepository) UpsertKYB(ctx context.Context, userID, encKTP,
 			bank_code = EXCLUDED.bank_code,
 			bank_account_number = EXCLUDED.bank_account_number,
 			bank_account_name = EXCLUDED.bank_account_name,
+			venue_name = EXCLUDED.venue_name,
+			kota_kode = EXCLUDED.kota_kode,
+			venue_address = EXCLUDED.venue_address,
 			verification_status = 'PENDING',
 			rejection_reason = NULL,
 			updated_at = NOW()
-		RETURNING id::text, verification_status::text
-	`, userID, encKTP, req.KTPPhotoURL, encNPWP, req.NPWPPhotoURL, req.NIBNumber, req.BankCode, req.BankAccountNumber, req.BankAccountName).Scan(
+		RETURNING id::text, verification_status::text, venue_name, kota_kode, venue_address, rejection_reason, updated_at
+	`, userID, encKTP, req.KTPPhotoURL, encNPWP, req.NPWPPhotoURL, req.NIBNumber, req.BankCode, req.BankAccountNumber, req.BankAccountName, req.VenueName, req.KotaKode, req.Alamat).Scan(
 		&res.ID,
 		&res.VerificationStatus,
+		&res.VenueName,
+		&res.KotaKode,
+		&res.Alamat,
+		&res.RejectionReason,
+		&updatedAt,
 	)
 	if err != nil {
 		return domain.KYBSubmissionResponse{}, fmt.Errorf("upsert kyb: %w", err)
 	}
+	res.UpdatedAt = updatedAt.In(time.FixedZone("WIB", 7*3600)).Format(time.RFC3339)
+	return res, nil
+}
+
+func (r *PgxOperationsRepository) GetKYBByUserID(ctx context.Context, userID string) (domain.KYBSubmissionResponse, error) {
+	var (
+		res       domain.KYBSubmissionResponse
+		updatedAt time.Time
+	)
+	err := r.pool.QueryRow(ctx, `
+		SELECT id::text, verification_status::text, venue_name, kota_kode, venue_address, rejection_reason, updated_at
+		FROM owner_legalities
+		WHERE user_id = $1::uuid
+	`, userID).Scan(
+		&res.ID,
+		&res.VerificationStatus,
+		&res.VenueName,
+		&res.KotaKode,
+		&res.Alamat,
+		&res.RejectionReason,
+		&updatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.KYBSubmissionResponse{VerificationStatus: "NOT_SUBMITTED"}, nil
+	}
+	if err != nil {
+		return domain.KYBSubmissionResponse{}, fmt.Errorf("get kyb by user id: %w", err)
+	}
+	res.UpdatedAt = updatedAt.In(time.FixedZone("WIB", 7*3600)).Format(time.RFC3339)
 	return res, nil
 }
 

@@ -101,6 +101,18 @@ func (h *OperationsHandler) SubmitKYB(c *fiber.Ctx) error {
 	return response.Created(c, res, nil)
 }
 
+func (h *OperationsHandler) GetKYBStatus(c *fiber.Ctx) error {
+	claims, ok := middleware.GetAuthClaims(c)
+	if !ok {
+		return response.Fail(c, fiber.StatusUnauthorized, "UNAUTHORIZED", "Autentikasi diperlukan.", nil)
+	}
+	res, err := h.svc.GetKYBStatus(c.UserContext(), claims.SubjectID)
+	if err != nil {
+		return handleDomainError(c, err)
+	}
+	return response.OK(c, res, nil)
+}
+
 func (h *OperationsHandler) DemoApproveKYB(c *fiber.Ctx) error {
 	claims, ok := middleware.GetAuthClaims(c)
 	if !ok {

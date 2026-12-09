@@ -119,6 +119,10 @@ func main() {
 		WithUploadDir(cfg.UploadDir)
 	opsHandler := handler.NewOperationsHandler(opsSvc)
 
+	adminRepo := repository.NewPgxAdminRepository(pool)
+	adminSvc := service.NewAdminService(adminRepo, cfg.JWTSecret, cfg.KYBEncryptionKey)
+	adminHandler := handler.NewAdminHandler(adminSvc)
+
 	workerCtx, cancelWorkers := context.WithCancel(rootCtx)
 	defer cancelWorkers()
 	go worker.StartScheduler(workerCtx, bookingSvc, opsSvc, time.Minute)
@@ -158,6 +162,7 @@ func main() {
 	v1.Post("/gate/redeem", authLimiter, requireAuth, middleware.RequireRoles(domain.RoleGateStaff, domain.RoleMitra), opsHandler.GateRedeem)
 	v1.Post("/gate/sync", requireAuth, middleware.RequireRoles(domain.RoleGateStaff, domain.RoleMitra), opsHandler.GateSync)
 
+	v1.Get("/mitra/kyb", requireAuth, middleware.RequireRoles(domain.RoleTourist, domain.RoleMitra), opsHandler.GetKYBStatus)
 	v1.Post("/mitra/kyb", requireAuth, middleware.RequireRoles(domain.RoleTourist, domain.RoleMitra), opsHandler.SubmitKYB)
 	v1.Post("/mitra/kyb/demo-approve", requireAuth, middleware.RequireRoles(domain.RoleTourist, domain.RoleMitra), opsHandler.DemoApproveKYB)
 	mitraGroup := v1.Group("/mitra", requireAuth, middleware.RequireRoles(domain.RoleMitra))
@@ -171,6 +176,16 @@ func main() {
 	mitraGroup.Patch("/staffs/:id", opsHandler.UpdateMitraStaff)
 	mitraGroup.Get("/finance", opsHandler.GetMitraFinance)
 	mitraGroup.Post("/payouts", opsHandler.CreatePayout)
+
+	v1.Post("/admin/auth/login", authLimiter, adminHandler.Login)
+	adminGroup := v1.Group("/admin", requireAuth, middleware.RequireRoles(domain.RoleAdminHQ))
+	adminGroup.Get("/kyb", adminHandler.ListKYB)
+	adminGroup.Patch("/kyb/:id/decision", adminHandler.DecideKYB)
+	adminGroup.Get("/escrow", adminHandler.GetEscrowSummary)
+	adminGroup.Patch("/payouts/:id/status", adminHandler.UpdatePayoutStatus)
+	adminGroup.Get("/partner-leads", adminHandler.ListPartnerLeads)
+	adminGroup.Get("/venues", adminHandler.ListVenues)
+	adminGroup.Patch("/venues/:id/publish", adminHandler.UpdateVenuePublish)
 
 	shutdownCh := make(chan os.Signal, 1)
 	signal.Notify(shutdownCh, syscall.SIGINT, syscall.SIGTERM)

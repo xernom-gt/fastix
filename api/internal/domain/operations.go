@@ -58,12 +58,20 @@ type SubmitKYBRequest struct {
 	BankCode          string `json:"bankCode"`
 	BankAccountNumber string `json:"bankAccountNumber"`
 	BankAccountName   string `json:"bankAccountName"`
+	VenueName         string `json:"venueName"`
+	KotaKode          string `json:"kotaKode"`
+	Alamat            string `json:"alamat"`
 }
 
-// KYBSubmissionResponse is returned after submitting mitra legality documents.
+// KYBSubmissionResponse is returned after submitting or querying mitra legality documents.
 type KYBSubmissionResponse struct {
-	ID                 string `json:"id"`
-	VerificationStatus string `json:"verificationStatus"`
+	ID                 string  `json:"id"`
+	VerificationStatus string  `json:"verificationStatus"`
+	VenueName          string  `json:"venueName,omitempty"`
+	KotaKode           string  `json:"kotaKode,omitempty"`
+	Alamat             string  `json:"alamat,omitempty"`
+	RejectionReason    *string `json:"rejectionReason,omitempty"`
+	UpdatedAt          string  `json:"updatedAt,omitempty"`
 }
 
 // DemoApproveKYBRequest is the input for POST /api/v1/mitra/kyb/demo-approve.

@@ -178,7 +178,15 @@ func (s *OperationsService) SubmitKYB(ctx context.Context, userID string, req do
 		return domain.KYBSubmissionResponse{}, fmt.Errorf("encrypt npwp: %w", err)
 	}
 
+	req.VenueName = strings.TrimSpace(req.VenueName)
+	req.KotaKode = strings.ToLower(strings.TrimSpace(req.KotaKode))
+	req.Alamat = strings.TrimSpace(req.Alamat)
+
 	return s.repo.UpsertKYB(ctx, userID, encKTP, encNPWP, req)
+}
+
+func (s *OperationsService) GetKYBStatus(ctx context.Context, userID string) (domain.KYBSubmissionResponse, error) {
+	return s.repo.GetKYBByUserID(ctx, userID)
 }
 
 func (s *OperationsService) DemoApproveKYB(ctx context.Context, userID string, req domain.DemoApproveKYBRequest) (domain.AuthTokenResponse, error) {
