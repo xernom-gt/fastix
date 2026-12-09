@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { WILAYAH_INDONESIA, type KybStatus } from '@pariwisloka/shared';
-import { apiPost, getAuthToken } from '../services/apiClient';
+import { apiGet, apiPost, getAuthToken } from '../services/apiClient';
 import { useAuth, type AuthUserDTO } from '../store/authStore';
 import { useBookings } from '../store/bookingStore';
 
@@ -15,7 +15,17 @@ interface KybApplication {
   bankName: string;
   bankAccountNumber: string;
   status: KybStatus;
+  rejectionReason?: string;
   submittedAt?: string;
+}
+
+interface KybStatusResponse {
+  verificationStatus: KybStatus;
+  venueName?: string | null;
+  kotaKode?: string | null;
+  alamat?: string | null;
+  rejectionReason?: string | null;
+  updatedAt?: string | null;
 }
 
 const KYB_STORAGE_KEY = 'fastix_kyb_application_v1';
@@ -48,6 +58,45 @@ export default function MitraApplyPage() {
   const [isApproving, setIsApproving] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) return;
+
+    let cancelled = false;
+    apiGet<KybStatusResponse>('/mitra/kyb')
+      .then(({ data }) => {
+        if (cancelled || !data) return;
+        const status = data.verificationStatus;
+        if (status === 'PENDING' || status === 'APPROVED' || status === 'REJECTED') {
+          setForm((prev) => {
+            const next: KybApplication = {
+              ...prev,
+              status,
+              venueName: data.venueName?.trim() ? data.venueName : prev.venueName,
+              kotaKode: data.kotaKode?.trim() ? data.kotaKode : prev.kotaKode,
+              alamat: data.alamat?.trim() ? data.alamat : prev.alamat,
+              rejectionReason:
+                status === 'REJECTED' ? data.rejectionReason?.trim() || undefined : undefined,
+              submittedAt: data.updatedAt ?? prev.submittedAt,
+            };
+            try {
+              localStorage.setItem(KYB_STORAGE_KEY, JSON.stringify(next));
+            } catch {
+              // ignore storage write error
+            }
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        // ignore if no KYB record yet or transient fetch error
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   if (!isAuthenticated || !user) {
     return <Navigate to="/login?redirect=/jadi-mitra" replace />;
   }
@@ -76,6 +125,9 @@ export default function MitraApplyPage() {
     try {
       if (getAuthToken()) {
         await apiPost('/mitra/kyb', {
+          venueName: form.venueName.trim(),
+          kotaKode: form.kotaKode,
+          alamat: form.alamat.trim(),
           ktpNumber: form.ktpNumber.trim(),
           ktpPhotoUrl: 'https://storage.fastix.id/kyb/ktp-placeholder.jpg',
           npwpNumber: form.npwpNumber.trim(),
@@ -90,6 +142,7 @@ export default function MitraApplyPage() {
       saveForm({
         ...form,
         status: 'PENDING',
+        rejectionReason: undefined,
         submittedAt: new Date().toISOString(),
       });
     } catch (err: unknown) {
@@ -140,7 +193,7 @@ export default function MitraApplyPage() {
     }
   };
 
-  if (user.role === 'OWNER' || form.status === 'APPROVED') {
+  if (user.role === 'OWNER') {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-8 pb-12 space-y-6">
         <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 space-y-4">
@@ -175,6 +228,60 @@ export default function MitraApplyPage() {
     );
   }
 
+  if (form.status === 'APPROVED') {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-8 pb-12 space-y-6">
+        <div
+          role="status"
+          className="rounded-2xl border border-emerald-300 bg-emerald-50 p-6 sm:p-8 space-y-4"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 shrink-0 rounded-xl bg-emerald-900 text-white flex items-center justify-center">
+              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                verified
+              </span>
+            </div>
+            <div className="space-y-1 min-w-0">
+              <h1 className="text-xl font-extrabold text-emerald-950">
+                Pengajuan Mitra Disetujui
+              </h1>
+              <p className="text-sm text-emerald-900 leading-relaxed">
+                Admin HQ telah menyetujui verifikasi KYB Anda. Aktifkan sesi mitra untuk mulai
+                mengelola destinasi di Dashboard Owner.
+              </p>
+            </div>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-900"
+            >
+              {error}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-3 pt-1">
+            <button
+              type="button"
+              onClick={handleSimulateApprove}
+              disabled={isApproving}
+              className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-xl bg-[#111827] hover:bg-black disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer text-white text-xs font-bold transition-colors"
+            >
+              {isApproving ? 'Mengaktifkan Sesi...' : 'Aktifkan Sesi & Buka Dashboard Mitra'}
+            </button>
+            <Link
+              to="/akun"
+              className="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-xl border border-emerald-800/30 bg-white hover:bg-emerald-100/60 text-emerald-950 text-xs font-bold transition-colors"
+            >
+              Kembali ke Akun
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 pt-8 pb-12 space-y-6">
       <div className="space-y-1">
@@ -194,6 +301,29 @@ export default function MitraApplyPage() {
           Lengkapi profil destinasi dan dokumen verifikasi usaha untuk menjual tiket di Fastix.
         </p>
       </div>
+
+      {form.status === 'REJECTED' && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-300 bg-red-50 p-4 sm:p-5 flex items-start gap-3"
+        >
+          <span
+            className="material-symbols-outlined text-[20px] text-red-800 shrink-0 mt-0.5"
+            aria-hidden="true"
+          >
+            error
+          </span>
+          <div className="space-y-1 min-w-0">
+            <h2 className="text-sm font-extrabold text-red-950">
+              Pengajuan KYB Ditolak Admin HQ
+            </h2>
+            <p className="text-xs font-medium text-red-900 leading-relaxed break-words">
+              {form.rejectionReason ||
+                'Data destinasi atau dokumen legalitas belum memenuhi syarat. Perbaiki informasi di bawah lalu kirim ulang pengajuan.'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {form.status === 'PENDING' ? (
         <div className="rounded-2xl border border-gray-200 bg-white p-6 space-y-4">
